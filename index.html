@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>元素名フラッシュカード</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #34495e;
+            --bg-color: #ecf0f1;
+            --panel-bg: #ffffff;
+            --text-color: #333333;
+            --card-bg-front: #ffffff;
+            --card-bg-back: #ffffff;
+            --card-text: #333333;
+            --accent-color: #f1c40f;
+            --success-color: #27ae60;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow-x: hidden;
+            /* スワイプ・スクロール許可のため touch-action: none は指定しない */
+        }
+
+        #app {
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+            flex-direction: row;
+        }
+
+        /* 左側：描画キャンバス領域 */
+        #canvas-container {
+            flex: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: var(--bg-color);
+        }
+
+        canvas {
+            display: block;
+            -webkit-tap-highlight-color: transparent; /* タップ時のハイライトを消去 */
+        }
+
+        /* 右側：操作パネル領域 */
+        #control-panel {
+            width: 350px;
+            background-color: var(--panel-bg);
+            padding: 24px;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.1);
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+            z-index: 10; /* キャンバスより手前 */
+        }
+
+        h2, h3 {
+            color: var(--primary-color);
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 8px;
+            margin-bottom: 8px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .radio-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            background-color: #f8f9fa;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #ddd;
+        }
+
+        label {
+            display: flex;
+            align-items: center;
+            font-size: 16px;
+            cursor: pointer;
+            padding: 8px 0;
+            user-select: none;
+        }
+
+        input[type="radio"] {
+            margin-right: 12px;
+            width: 24px;
+            height: 24px;
+            accent-color: var(--primary-color);
+        }
+
+        /* ボタンの立体化と押下アニメーション */
+        button {
+            padding: 14px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            min-height: 50px; /* タップターゲット確保（44px以上） */
+            transition: transform 0.1s, box-shadow 0.1s, background-color 0.2s;
+            margin-bottom: 6px; /* 押し込み時のズレを吸収するための余白 */
+            position: relative;
+        }
+
+        #btn-flip {
+            background-color: var(--primary-color);
+            box-shadow: 0 6px 0 #1a252f, 0 8px 10px rgba(0,0,0,0.2);
+        }
+
+        #btn-flip:hover {
+            background-color: var(--secondary-color);
+        }
+
+        #btn-flip:active {
+            transform: translateY(6px);
+            box-shadow: 0 0px 0 #1a252f, 0 2px 3px rgba(0,0,0,0.2);
+        }
+
+        #btn-next {
+            background-color: var(--success-color);
+            box-shadow: 0 6px 0 #1e8449, 0 8px 10px rgba(0,0,0,0.2);
+            display: none; /* 初期状態では非表示。カードをめくったら表示 */
+        }
+
+        #btn-next:hover {
+            background-color: #219653;
+        }
+
+        #btn-next:active {
+            transform: translateY(6px);
+            box-shadow: 0 0px 0 #1e8449, 0 2px 3px rgba(0,0,0,0.2);
+        }
+
+        /* 豆知識表示ボックス */
+        #info-box {
+            background-color: #fff9c4;
+            padding: 16px;
+            border-radius: 8px;
+            border-left: 6px solid var(--accent-color);
+            display: none; /* 初期状態は非表示 */
+            color: #2f3640;
+            line-height: 1.6;
+            font-size: 15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+
+        #info-box.visible {
+            display: block;
+            animation: slideDown 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .hint-text {
+            font-size: 14px;
+            color: #7f8c8d;
+            text-align: center;
+            margin-top: -10px;
+        }
+
+        /* 縦向き時のオーバーレイ */
+        #portrait-warning {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgba(0, 0, 0, 0.85);
+            color: white;
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            font-size: 24px;
+            font-weight: bold;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .rotate-icon {
+            font-size: 48px;
+            animation: rotateDevice 2s infinite;
+        }
+
+        @keyframes rotateDevice {
+            0% { transform: rotate(0deg); }
+            50% { transform: rotate(-90deg); }
+            100% { transform: rotate(-90deg); }
+        }
+
+        @media (orientation: portrait) {
+            #portrait-warning {
+                display: flex;
+            }
+            #app {
+                pointer-events: none;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            #control-panel {
+                width: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <!-- 描画キャンバス領域 -->
+        <div id="canvas-container">
+            <canvas id="mainCanvas"></canvas>
+        </div>
+
+        <!-- 操作パネル領域 -->
+        <div id="control-panel">
+            <h2>元素名フラッシュカード</h2>
+            
+            <!-- 暗記モード -->
+            <div class="control-group">
+                <h3>暗記モード</h3>
+                <div class="radio-group">
+                    <label>
+                        <input type="radio" name="mode" value="1" checked> 
+                        元素記号 → 名前
+                    </label>
+                    <label>
+                        <input type="radio" name="mode" value="2"> 
+                        名前 → 元素記号
+                    </label>
+                </div>
+            </div>
+
+            <!-- 4択クイズモード（新規追加） -->
+            <div class="control-group" style="margin-top: 10px;">
+                <h3>4択クイズモード</h3>
+                <div class="radio-group">
+                    <label>
+                        <input type="radio" name="mode" value="3"> 
+                        元素記号 → 名前
+                    </label>
+                    <label>
+                        <input type="radio" name="mode" value="4"> 
+                        名前 → 元素記号
+                    </label>
+                </div>
+            </div>
+
+            <div class="control-group" style="margin-top: 10px;">
+                <button id="btn-flip">答えを見る</button>
+                <button id="btn-next">次の問題へ</button>
+                <p class="hint-text">※カードをタップしてもめくれます</p>
+            </div>
+
+            <!-- 豆知識表示エリア -->
+            <div id="info-box">
+                <h3 id="info-title" style="color: #d35400; border-bottom-color: #d35400;">日常での活用</h3>
+                <p id="info-text">正解するとここに豆知識が表示されます。</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 縦向き警告オーバーレイ -->
+    <div id="portrait-warning">
+        <div class="rotate-icon">📱</div>
+        <p>端末を横向きにして<br>ご使用ください</p>
+    </div>
+
+    <script>
+        // ----------------------------------------------------------------
+        // 元素データ（中学理科範囲）
+        // ----------------------------------------------------------------
+        const elementsData = [
+            { symbol: 'H', name: '水素', origin: 'Hydrogen（英語）', trivia: '宇宙で最も多く存在する元素。もっとも軽い気体で、燃えると水になります。' },
+            { symbol: 'He', name: 'ヘリウム', origin: 'Helium（英語）', trivia: '空気より軽く、燃えない安全な気体です。風船や飛行船を浮かせるために使われます。' },
+            { symbol: 'C', name: '炭素', origin: 'Carbon（英語）', trivia: '鉛筆の芯や、宝石のダイヤモンドは、どちらも炭素だけでできています。有機物の中心となる元素です。' },
+            { symbol: 'N', name: '窒素', origin: 'Nitrogen（英語）', trivia: '地球の空気の約78%を占める気体です。お菓子の袋に充填して中身の酸化を防ぐのに使われます。' },
+            { symbol: 'O', name: '酸素', origin: 'Oxygen（英語）', trivia: '空気の約21%を占める気体。物質が燃える（燃焼）のを助ける働きがあり、呼吸に欠かせません。' },
+            { symbol: 'Na', name: 'ナトリウム', origin: 'Natrium（ラテン語）', trivia: '塩素と結びついた「塩化ナトリウム」は、私たちが毎日食べる「食塩」です。炎色反応は黄色です。' },
+            { symbol: 'Mg', name: 'マグネシウム', origin: 'Magnesium（英語）', trivia: '燃えると非常に強い白い光を出す金属で、花火や写真のフラッシュに使われます。' },
+            { symbol: 'Al', name: 'アルミニウム', origin: 'Aluminum（英語）', trivia: '1円玉の材料です。軽くて錆びにくいため、アルミホイルや空き缶など幅広く活躍しています。' },
+            { symbol: 'S', name: '硫黄', origin: 'Sulfur（英語）', trivia: '火山地帯や温泉特有の匂い（硫化水素など）の元に含まれる黄色い粉末です。' },
+            { symbol: 'Cl', name: '塩素', origin: 'Chlorine（英語）', trivia: '特有の刺激臭がある黄緑色の気体です。強い殺菌作用と漂白作用があり、水道水などの消毒に使われます。' },
+            { symbol: 'K', name: 'カリウム', origin: 'Kalium（ラテン語）', trivia: '植物の成長に欠かせない肥料の三要素の一つです。炎色反応は赤紫色です。' },
+            { symbol: 'Ca', name: 'カルシウム', origin: 'Calcium（英語）', trivia: '骨や歯を丈夫にするのに欠かせない元素です。石灰石やチョークの成分でもあります。炎色反応は橙赤色です。' },
+            { symbol: 'Fe', name: '鉄', origin: 'Ferrum（ラテン語）', trivia: '地球上で最も多く利用されている金属です。磁石にくっつく性質があり、建物や自動車など様々なものに使われます。' },
+            { symbol: 'Cu', name: '銅', origin: 'Cuprum（ラテン語）', trivia: '10円玉の材料です。電気をよく通すため、電線などに広く使われています。炎色反応は青緑色です。' },
+            { symbol: 'Zn', name: '亜鉛', origin: 'Zink（ドイツ語）', trivia: '乾電池のマイナス極や、鉄のサビを防ぐメッキ（トタンなど）に使われます。うすい塩酸に入れると水素が発生します。' },
+            { symbol: 'Ag', name: '銀', origin: 'Argentum（ラテン語）', trivia: '金属の中で最も電気や熱をよく通します。美しい光沢があり、アクセサリーや鏡の材料などに使われます。' },
+            { symbol: 'Ba', name: 'バリウム', origin: 'Barium（英語）', trivia: 'X線（レントゲン）を通しにくい性質があり、胃の検査で飲む「造影剤」として使われます。炎色反応は黄緑色です。' }
+        ];
+
+        // ----------------------------------------------------------------
+        // 状態管理変数
+        // ----------------------------------------------------------------
+        let currentElementIndex = 0;
+        let mode = 1; // 1: 暗記(記号->名前), 2: 暗記(名前->記号), 3: クイズ(記号->名前), 4: クイズ(名前->記号)
+        let isFlipped = false;
+        let flipProgress = 0; // 0: 表面, 1: 裏面
+        let isAnimating = false;
+        let animationStartTime = 0;
+        const FLIP_DURATION = 400; // カードめくりアニメーション時間 (ms)
+
+        // 山札（シャッフルされたインデックスのリスト）
+        let deck = [];
+        let deckIndex = 0;
+
+        // クイズモード用の状態
+        let quizOptionsData = []; // 4択のデータ配列
+        let quizButtons = [];     // 描画されたボタンの当たり判定用
+        let feedbackState = 0;    // 0: なし, 1: 正解(◯), 2: 不正解(×)
+        let feedbackTimer = null;
+        let pressedButtonIndex = -1; // 押し込まれているボタンのインデックス
+        
+        let quizQuestionCount = 1;     // クイズの現在の問題番号 (1〜10)
+        let quizCorrectCount = 0;      // クイズの正解数
+        let hasAnsweredThisQuestion = false; // 現在の問題で解答したか（最初の1タップのみ正解判定する）
+        let showQuizResult = false;    // 結果表示画面かどうか
+
+        // 山札を初期化してシャッフルする関数
+        function initDeck() {
+            deck = Array.from({length: elementsData.length}, (_, i) => i);
+            shuffleDeck(deck);
+        }
+
+        // 配列をシャッフルする関数 (Fisher-Yates)
+        function shuffleDeck(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        // 4択クイズの選択肢を生成する関数
+        function generateQuizOptions() {
+            quizOptionsData = [];
+            // 正解を追加
+            quizOptionsData.push({
+                index: currentElementIndex,
+                text: (mode === 3) ? elementsData[currentElementIndex].name : elementsData[currentElementIndex].symbol
+            });
+            
+            // 不正解を3つランダムに選ぶ
+            let candidates = [];
+            for (let i = 0; i < elementsData.length; i++) {
+                if (i !== currentElementIndex) candidates.push(i);
+            }
+            shuffleDeck(candidates);
+            
+            for (let i = 0; i < 3; i++) {
+                const idx = candidates[i];
+                quizOptionsData.push({
+                    index: idx,
+                    text: (mode === 3) ? elementsData[idx].name : elementsData[idx].symbol
+                });
+            }
+            
+            // 選択肢の並び順をシャッフル
+            shuffleDeck(quizOptionsData);
+        }
+
+        // クイズの状態をリセット
+        function resetQuiz() {
+            quizQuestionCount = 1;
+            quizCorrectCount = 0;
+            hasAnsweredThisQuestion = false;
+            showQuizResult = false;
+        }
+
+        // ----------------------------------------------------------------
+        // Canvas 設定とリサイズ処理 (Retina対応)
+        // ----------------------------------------------------------------
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvas-container');
+        let logicalWidth = 0;
+        let logicalHeight = 0;
+
+        // 角丸四角形を描画する関数（互換性対策）
+        function drawRoundedRect(ctx, x, y, width, height, radius) {
+            // 半径が幅や高さの半分を超えないように制限（描画崩れ防止）
+            if (width < 2 * radius) radius = width / 2;
+            if (height < 2 * radius) radius = height / 2;
+
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function resizeCanvas() {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = container.getBoundingClientRect();
+            logicalWidth = rect.width;
+            logicalHeight = rect.height;
+            
+            // CSSサイズ
+            canvas.style.width = logicalWidth + 'px';
+            canvas.style.height = logicalHeight + 'px';
+            
+            // 実際のピクセルサイズ
+            canvas.width = logicalWidth * dpr;
+            canvas.height = logicalHeight * dpr;
+            
+            // スケール適用
+            ctx.resetTransform();
+            ctx.scale(dpr, dpr);
+            
+            draw();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // ----------------------------------------------------------------
+        // UI表示制御
+        // ----------------------------------------------------------------
+        function updateButtonDisplay() {
+            const btnFlip = document.getElementById('btn-flip');
+            const btnNext = document.getElementById('btn-next');
+            const hintText = document.querySelector('.hint-text');
+
+            if (showQuizResult) {
+                btnFlip.style.display = 'none';
+                btnNext.style.display = 'none';
+                hintText.textContent = "※画面をタップして最初からやり直す";
+                return;
+            }
+
+            if (isFlipped) {
+                btnFlip.style.display = 'none';
+                btnNext.style.display = 'block';
+            } else {
+                btnFlip.style.display = (mode === 1 || mode === 2) ? 'block' : 'none';
+                btnNext.style.display = 'none';
+            }
+
+            if (mode === 3 || mode === 4) {
+                if (isFlipped) {
+                    hintText.textContent = "※カードをタップして次の問題へ";
+                } else {
+                    hintText.textContent = "※選択肢をタップして解答してください";
+                }
+            } else {
+                hintText.textContent = "※カードをタップしてもめくれます";
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // 描画処理
+        // ----------------------------------------------------------------
+        const FONT_FAMILY = "'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif";
+
+        function draw() {
+            // 背景クリア
+            ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+
+            // --- クイズ10問終了時の結果画面の描画 ---
+            if (showQuizResult) {
+                const cardWidth = Math.min(logicalWidth * 0.8, 500);
+                const cardHeight = Math.min(logicalHeight * 0.6, 300);
+                const centerX = logicalWidth / 2;
+                const centerY = logicalHeight / 2;
+
+                ctx.save();
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+                ctx.shadowBlur = 20;
+                ctx.shadowOffsetY = 15;
+                ctx.fillStyle = '#ffffff';
+                drawRoundedRect(ctx, centerX - cardWidth / 2, centerY - cardHeight / 2, cardWidth, cardHeight, 24);
+                ctx.shadowColor = 'transparent';
+
+                ctx.fillStyle = '#333333';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                ctx.font = `bold ${Math.min(cardHeight * 0.15, 40)}px ${FONT_FAMILY}`;
+                ctx.fillText('クイズ結果', centerX, centerY - cardHeight * 0.25);
+
+                const rate = Math.floor((quizCorrectCount / 10) * 100);
+                ctx.font = `bold ${Math.min(cardHeight * 0.25, 70)}px ${FONT_FAMILY}`;
+                ctx.fillStyle = '#e74c3c'; // 赤色で強調
+                ctx.fillText(`${rate}%`, centerX, centerY);
+
+                ctx.font = `bold ${Math.min(cardHeight * 0.1, 24)}px ${FONT_FAMILY}`;
+                ctx.fillStyle = '#333333';
+                ctx.fillText(`10問中 ${quizCorrectCount}問 正解！`, centerX, centerY + cardHeight * 0.25);
+
+                ctx.font = `18px ${FONT_FAMILY}`;
+                ctx.fillStyle = '#7f8c8d';
+                ctx.fillText('Tap to Restart ↻', centerX, centerY + cardHeight * 0.4);
+                
+                ctx.restore();
+                return;
+            }
+
+            // --- 通常のカード描画 ---
+            // アニメーション進行度
+            const angle = flipProgress * Math.PI; // 0 から π へ
+            const scaleX = Math.cos(angle);       // 1 から -1 へ
+            const isShowingBack = flipProgress >= 0.5; // π/2 を超えたら裏面
+
+            // クイズモードの場合、下部に選択肢を置くためにカードを少し上＆小さめに配置
+            let currentCardHeightRatio = 0.6;
+            let currentCenterY = logicalHeight / 2;
+
+            if (mode === 3 || mode === 4) {
+                if (!isAnimating && !isFlipped) {
+                    // 表面（出題中）
+                    currentCardHeightRatio = 0.45;
+                    currentCenterY = logicalHeight * 0.35;
+                } else if (!isAnimating && isFlipped) {
+                    // 裏面（解説）
+                    currentCardHeightRatio = 0.6;
+                    currentCenterY = logicalHeight / 2;
+                } else if (isAnimating) {
+                    // アニメーション中（0.45 -> 0.6 へ、位置も中央へ滑らかに移動）
+                    const t = flipProgress;
+                    currentCardHeightRatio = 0.45 + (0.6 - 0.45) * t;
+                    currentCenterY = (logicalHeight * 0.35) + (logicalHeight / 2 - logicalHeight * 0.35) * t;
+                }
+            }
+
+            // カードの最大サイズ設定
+            const cardWidth = Math.min(logicalWidth * 0.8, 500);
+            const cardHeight = Math.min(logicalHeight * currentCardHeightRatio, 300);
+            const centerX = logicalWidth / 2;
+            const centerY = currentCenterY;
+
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            
+            // y軸方向で反転させる（scaleX）
+            ctx.scale(scaleX, 1);
+
+            // --- カードの背景と影の描画 ---
+            ctx.fillStyle = isShowingBack ? '#ffffff' : '#ffffff';
+            
+            // 回転中は影を消して不自然さをなくし、静止時に影をつける
+            if (!isAnimating) {
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+                ctx.shadowBlur = 20;
+                ctx.shadowOffsetY = 15;
+            } else {
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
+                ctx.shadowBlur = 30;
+                ctx.shadowOffsetY = 5;
+            }
+
+            // 互換性のある関数で角丸四角形を描画
+            drawRoundedRect(ctx, -cardWidth / 2, -cardHeight / 2, cardWidth, cardHeight, 24);
+            
+            ctx.shadowColor = 'transparent'; // シャドウリセット
+
+            // --- テキストの描画 ---
+            const currentData = elementsData[currentElementIndex];
+            let displayText = '';
+            let isSymbolMode = false; // 大きなフォント（記号）を使うか
+
+            if (mode === 1 || mode === 3) { 
+                // 記号 → 名前 (表面は記号)
+                displayText = isShowingBack ? currentData.name : currentData.symbol;
+                isSymbolMode = !isShowingBack;
+            } else { 
+                // 名前 → 記号 (表面は名前)
+                displayText = isShowingBack ? currentData.symbol : currentData.name;
+                isSymbolMode = isShowingBack;
+            }
+
+            // 裏面描画時はキャンバスが左右反転(scaleXが負)しているため、テキストが鏡文字にならないよう再反転
+            if (scaleX < 0) {
+                ctx.scale(-1, 1);
+            }
+
+            // --- Q. X/10 の描画 (クイズモード時、カード左上) ---
+            if (mode === 3 || mode === 4) {
+                ctx.font = `bold 16px ${FONT_FAMILY}`;
+                ctx.fillStyle = '#bdc3c7'; // 薄めのグレー
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                ctx.fillText(`Q. ${quizQuestionCount} / 10`, -cardWidth / 2 + 20, -cardHeight / 2 + 20);
+            }
+
+            ctx.fillStyle = '#333333';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            // テキストの長さや種類に応じてフォントサイズを動的に調整
+            let mainFontSize = 0;
+            if (isSymbolMode) {
+                mainFontSize = Math.min(cardHeight * 0.5, 120);
+            } else {
+                // 名前（日本語）の場合は文字数で調整
+                let baseSize = 80;
+                if (displayText.length >= 6) baseSize = 50;
+                else if (displayText.length >= 4) baseSize = 65;
+                mainFontSize = Math.min(cardHeight * 0.35, baseSize);
+            }
+
+            // 裏面は下に英語表記が入るため、メインテキストを少し上にずらす
+            let textY = isShowingBack ? -20 : 0;
+            ctx.font = `bold ${mainFontSize}px ${FONT_FAMILY}`;
+
+            // テキスト描画
+            ctx.fillText(displayText, 0, textY);
+
+            // 答え（裏面）のときのみ由来表記を追加
+            if (isShowingBack) {
+                const originText = currentData.origin;
+                const originFontSize = Math.max(14, Math.min(cardHeight * 0.08, 22)); // 長い文字に対応するため少し小さめに調整
+                ctx.font = `${originFontSize}px ${FONT_FAMILY}`;
+                ctx.fillStyle = '#7f8c8d'; // 少し薄めのグレー
+                ctx.fillText(originText, 0, textY + mainFontSize / 2 + 30);
+            }
+
+            // 「タップしてめくる」のヒント（暗記モードの表面のみ表示）
+            if ((mode === 1 || mode === 2) && !isShowingBack && !isAnimating) {
+                ctx.font = `18px ${FONT_FAMILY}`;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillText('Tap to Flip ↻', 0, cardHeight / 2 - 30);
+            }
+
+            ctx.restore();
+
+            // --- クイズの選択肢ボタン描画 ---
+            if ((mode === 3 || mode === 4) && !isShowingBack && !isAnimating) {
+                const btnWidth = Math.min(logicalWidth * 0.4, 240);
+                const btnHeight = Math.min(logicalHeight * 0.15, 60);
+                const gapX = Math.min(logicalWidth * 0.05, 20);
+                const gapY = 15;
+                
+                // カードの下に配置
+                const startY = centerY + cardHeight / 2 + Math.min(logicalHeight * 0.05, 30);
+                
+                quizButtons = [];
+                for(let i = 0; i < 4; i++) {
+                    const row = Math.floor(i / 2);
+                    const col = i % 2;
+                    const bx = logicalWidth / 2 + (col === 0 ? -btnWidth - gapX/2 : gapX/2);
+                    const by = startY + row * (btnHeight + gapY);
+                    
+                    quizButtons.push({
+                        x: bx, y: by, w: btnWidth, h: btnHeight,
+                        text: quizOptionsData[i].text,
+                        elementIndex: quizOptionsData[i].index
+                    });
+                    
+                    const radius = btnHeight / 2; // ボタンの角を完全に丸める（カプセル型）
+                    
+                    // 押し込み状態の判定
+                    const isPressed = (i === pressedButtonIndex);
+                    const drawY = isPressed ? by + 4 : by; // 押されていれば4px下げる
+                    
+                    // ボタンの影 (押し込まれていない時だけ描画し、立体感を出す)
+                    ctx.fillStyle = '#636e72';
+                    if (!isPressed) {
+                        drawRoundedRect(ctx, bx, by + 4, btnWidth, btnHeight, radius);
+                    }
+
+                    // ボタン背景
+                    ctx.fillStyle = '#7f8c8d'; 
+                    drawRoundedRect(ctx, bx, drawY, btnWidth, btnHeight, radius);
+
+                    // ボタンテキスト
+                    ctx.fillStyle = '#ffffff';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    
+                    const text = quizOptionsData[i].text;
+                    let btnFontSize = btnHeight * 0.4;
+                    if (mode === 4) {
+                        btnFontSize = btnHeight * 0.5; // 記号の場合は大きめ
+                    } else if (text.length > 4) {
+                        btnFontSize = btnHeight * 0.3; // 長い名前の場合
+                    }
+                    ctx.font = `bold ${btnFontSize}px ${FONT_FAMILY}`;
+                    
+                    ctx.fillText(text, bx + btnWidth/2, drawY + btnHeight/2);
+                }
+            }
+
+            // --- クイズの正誤フィードバック（◯・×）描画 ---
+            if (feedbackState === 1) {
+                // 正解（赤色の◯）
+                ctx.strokeStyle = '#e74c3c';
+                ctx.lineWidth = Math.max(10, Math.min(logicalWidth, logicalHeight) * 0.03);
+                ctx.beginPath();
+                ctx.arc(logicalWidth/2, logicalHeight/2, Math.min(logicalWidth, logicalHeight)*0.25, 0, Math.PI*2);
+                ctx.stroke();
+            } else if (feedbackState === 2) {
+                // 不正解（青色の×）
+                ctx.strokeStyle = '#3498db';
+                ctx.lineWidth = Math.max(10, Math.min(logicalWidth, logicalHeight) * 0.03);
+                const size = Math.min(logicalWidth, logicalHeight)*0.2;
+                ctx.beginPath();
+                ctx.moveTo(logicalWidth/2 - size, logicalHeight/2 - size);
+                ctx.lineTo(logicalWidth/2 + size, logicalHeight/2 + size);
+                ctx.moveTo(logicalWidth/2 + size, logicalHeight/2 - size);
+                ctx.lineTo(logicalWidth/2 - size, logicalHeight/2 + size);
+                ctx.stroke();
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // アニメーションループ
+        // ----------------------------------------------------------------
+        function updateAnimation(timestamp) {
+            if (!isAnimating) return;
+
+            if (!animationStartTime) animationStartTime = timestamp;
+            const elapsed = timestamp - animationStartTime;
+            
+            // 進行度 (0.0 〜 1.0) をイージングで滑らかにする
+            let progress = elapsed / FLIP_DURATION;
+            if (progress > 1) progress = 1;
+            
+            // EaseInOutQuad
+            const easeProgress = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+
+            if (isFlipped) {
+                flipProgress = easeProgress; // 0 -> 1 (表から裏へ)
+            } else {
+                flipProgress = 1 - easeProgress; // 1 -> 0 (裏から表へ)
+            }
+
+            draw();
+
+            if (progress < 1) {
+                requestAnimationFrame(updateAnimation);
+            } else {
+                // アニメーション終了
+                isAnimating = false;
+                animationStartTime = 0;
+                
+                // DOM UIの更新
+                const infoBox = document.getElementById('info-box');
+                
+                if (isFlipped) {
+                    // 裏面になった時
+                    infoBox.classList.add('visible');
+                    document.getElementById('info-text').textContent = elementsData[currentElementIndex].trivia;
+                } else {
+                    // 表面に戻った時
+                    infoBox.classList.remove('visible');
+                }
+                
+                updateButtonDisplay();
+                draw(); // 影などを再描画
+            }
+        }
+
+        function triggerFlip() {
+            if (isAnimating) return;
+            // 既に裏面で、次の問題ボタンが表示されている状態なら、裏返すのではなく次の問題へ
+            if (isFlipped) {
+                nextQuestion();
+                return;
+            }
+            isFlipped = true;
+            isAnimating = true;
+            requestAnimationFrame(updateAnimation);
+        }
+
+        function nextQuestion() {
+            if (isAnimating) return;
+
+            // クイズモードでの10問終了判定
+            if ((mode === 3 || mode === 4) && !showQuizResult) {
+                if (quizQuestionCount >= 10) {
+                    showQuizResult = true;
+                    document.getElementById('info-box').classList.remove('visible');
+                    updateButtonDisplay();
+                    draw();
+                    return;
+                } else {
+                    quizQuestionCount++;
+                    hasAnsweredThisQuestion = false;
+                }
+            }
+            
+            // 山札から次の問題を引く
+            deckIndex++;
+            if (deckIndex >= deck.length) {
+                // 一巡したら再度シャッフル
+                const lastIndex = deck[deck.length - 1];
+                shuffleDeck(deck);
+                // 1巡目の最後と2巡目の最初が同じ問題になるのを防ぐ
+                if (deck[0] === lastIndex && deck.length > 1) {
+                    [deck[0], deck[1]] = [deck[1], deck[0]];
+                }
+                deckIndex = 0;
+            }
+            
+            currentElementIndex = deck[deckIndex];
+            
+            if (mode === 3 || mode === 4) {
+                generateQuizOptions();
+            }
+            
+            // 状態をリセット
+            isFlipped = false;
+            flipProgress = 0; // アニメーション無しで瞬時に戻す
+            feedbackState = 0;
+            pressedButtonIndex = -1; // 押し込み解除
+            
+            // UIリセット
+            document.getElementById('info-box').classList.remove('visible');
+            updateButtonDisplay();
+            
+            draw();
+        }
+
+        // ----------------------------------------------------------------
+        // イベントリスナー設定
+        // ----------------------------------------------------------------
+        
+        // ボタン
+        document.getElementById('btn-flip').addEventListener('click', triggerFlip);
+        document.getElementById('btn-next').addEventListener('click', nextQuestion);
+
+        // キャンバスをタップ/クリック
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // アニメーション中やフィードバック表示中は操作を無効化
+            if (isAnimating || feedbackState !== 0) return;
+
+            // 結果画面タップでリセットして再スタート
+            if (showQuizResult) {
+                resetQuiz();
+                
+                // 次の問題をセット
+                deckIndex++;
+                if (deckIndex >= deck.length) {
+                    shuffleDeck(deck);
+                    deckIndex = 0;
+                }
+                currentElementIndex = deck[deckIndex];
+                generateQuizOptions();
+                
+                isFlipped = false;
+                flipProgress = 0;
+                feedbackState = 0;
+                pressedButtonIndex = -1;
+                
+                updateButtonDisplay();
+                draw();
+                return;
+            }
+
+            if (mode === 1 || mode === 2) {
+                // --- 暗記モード：カードのタップ判定 ---
+                const cardWidth = Math.min(logicalWidth * 0.8, 500);
+                const cardHeight = Math.min(logicalHeight * 0.6, 300);
+                const centerX = logicalWidth / 2;
+                const centerY = logicalHeight / 2;
+
+                const cardLeft = centerX - cardWidth / 2;
+                const cardRight = centerX + cardWidth / 2;
+                const cardTop = centerY - cardHeight / 2;
+                const cardBottom = centerY + cardHeight / 2;
+
+                if (x >= cardLeft && x <= cardRight && y >= cardTop && y <= cardBottom) {
+                    triggerFlip();
+                }
+            } else {
+                // --- クイズモード ---
+                if (isFlipped) {
+                    // 裏返っている時にカードをタップしたら次の問題へ (triggerFlip経由でnextQuestionが呼ばれる)
+                    const cardWidth = Math.min(logicalWidth * 0.8, 500);
+                    const cardHeight = Math.min(logicalHeight * 0.6, 300);
+                    const centerX = logicalWidth / 2;
+                    const centerY = logicalHeight / 2;
+
+                    const cardLeft = centerX - cardWidth / 2;
+                    const cardRight = centerX + cardWidth / 2;
+                    const cardTop = centerY - cardHeight / 2;
+                    const cardBottom = centerY + cardHeight / 2;
+
+                    if (x >= cardLeft && x <= cardRight && y >= cardTop && y <= cardBottom) {
+                        triggerFlip(); 
+                    }
+                    return; 
+                }
+
+                // 表面時：選択肢ボタンのタップ判定
+                for (let i = 0; i < quizButtons.length; i++) {
+                    const b = quizButtons[i];
+                    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+                        // ボタンがクリックされた
+                        pressedButtonIndex = i; // 押されたボタンを記憶
+
+                        // 最初のタップでのみ正解数をカウント
+                        if (!hasAnsweredThisQuestion) {
+                            hasAnsweredThisQuestion = true;
+                            if (b.elementIndex === currentElementIndex) {
+                                quizCorrectCount++;
+                            }
+                        }
+
+                        if (b.elementIndex === currentElementIndex) {
+                            // 正解！
+                            feedbackState = 1;
+                            draw();
+                            setTimeout(() => {
+                                feedbackState = 0;
+                                pressedButtonIndex = -1; // 押し込み解除
+                                triggerFlip(); // 自動でめくる
+                            }, 600); // 0.6秒後にめくる
+                        } else {
+                            // 不正解...
+                            feedbackState = 2;
+                            draw();
+                            if (feedbackTimer) clearTimeout(feedbackTimer);
+                            feedbackTimer = setTimeout(() => {
+                                feedbackState = 0;
+                                pressedButtonIndex = -1; // 押し込み解除
+                                triggerFlip(); // 不正解でも自動でめくって答えを見せる
+                            }, 600); // 0.6秒後にめくる
+                        }
+                        break;
+                    }
+                }
+            }
+        });
+
+        // マウス移動時のカーソル変更（カードやボタンの上でのみ手のマークにする）
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            let isPointer = false;
+
+            if (showQuizResult) {
+                isPointer = true; // 結果画面はどこを押してもOKなのでポインターにする
+            } else if (mode === 1 || mode === 2) {
+                // 暗記モードのカード領域
+                const cardWidth = Math.min(logicalWidth * 0.8, 500);
+                const cardHeight = Math.min(logicalHeight * 0.6, 300);
+                const centerX = logicalWidth / 2;
+                const centerY = logicalHeight / 2;
+
+                const cardLeft = centerX - cardWidth / 2;
+                const cardRight = centerX + cardWidth / 2;
+                const cardTop = centerY - cardHeight / 2;
+                const cardBottom = centerY + cardHeight / 2;
+
+                if (x >= cardLeft && x <= cardRight && y >= cardTop && y <= cardBottom) {
+                    isPointer = true;
+                }
+            } else {
+                // クイズモード
+                if (isFlipped) {
+                    // 裏面時はカード領域でポインター
+                    const cardWidth = Math.min(logicalWidth * 0.8, 500);
+                    const cardHeight = Math.min(logicalHeight * 0.6, 300);
+                    const centerX = logicalWidth / 2;
+                    const centerY = logicalHeight / 2;
+
+                    const cardLeft = centerX - cardWidth / 2;
+                    const cardRight = centerX + cardWidth / 2;
+                    const cardTop = centerY - cardHeight / 2;
+                    const cardBottom = centerY + cardHeight / 2;
+
+                    if (x >= cardLeft && x <= cardRight && y >= cardTop && y <= cardBottom) {
+                        isPointer = true;
+                    }
+                } else if (feedbackState === 0 && !isAnimating) {
+                    // 表面時はボタン領域でポインター
+                    for (let i = 0; i < quizButtons.length; i++) {
+                        const b = quizButtons[i];
+                        if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+                            isPointer = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            canvas.style.cursor = isPointer ? 'pointer' : 'default';
+        });
+
+        // モード切替（ラジオボタン）
+        const modeRadios = document.querySelectorAll('input[name="mode"]');
+        modeRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                mode = parseInt(e.target.value);
+                
+                if (mode === 3 || mode === 4) {
+                    resetQuiz();
+                    generateQuizOptions();
+                } else {
+                    showQuizResult = false;
+                }
+                
+                // モードを切り替えたら、強制的に表面に戻して再描画
+                isFlipped = false;
+                flipProgress = 0;
+                feedbackState = 0;
+                pressedButtonIndex = -1;
+                
+                document.getElementById('info-box').classList.remove('visible');
+                
+                updateButtonDisplay();
+                draw();
+            });
+        });
+
+        // ----------------------------------------------------------------
+        // 初期化処理
+        // ----------------------------------------------------------------
+        // 山札を準備して最初の問題をセット
+        initDeck();
+        currentElementIndex = deck[deckIndex];
+        if (mode === 3 || mode === 4) {
+            resetQuiz();
+            generateQuizOptions();
+        }
+        updateButtonDisplay();
+        resizeCanvas();
+
+    </script>
+</body>
+</html>
